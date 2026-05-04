@@ -1,0 +1,26 @@
+info:
+  name: transactions
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: http://localhost:8000/api/transaction
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |-
+      {
+        "symbol": "SXRV.DE",
+        "shares": 1.4258,
+        "price_per_share": 1234.75
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

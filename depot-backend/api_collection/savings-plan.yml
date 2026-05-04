@@ -1,0 +1,28 @@
+info:
+  name: savings-plan
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: http://localhost:8000/api/saving-plan
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |-
+      {
+        "symbol": "BAYN.F",
+        "amount_eur": 50.00,
+        "interval": "monatlich",
+        "execution_day": 30,
+        "is_active": true
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
