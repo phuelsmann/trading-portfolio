@@ -77,5 +77,15 @@ export const StockApi = {
   }
   },
 
+  fetchStockInfo: async (symbol) => {
+  try {
+    const response = await fetch(`${API_URL}/portfolio/info/${symbol}`);
+    if (!response.ok) throw new Error('Info nicht verfügbar');
+    return await response.json();
+  } catch (error) {
+    console.error("API Error (fetchStockInfo):", error);
+    throw error;
+  }
+},
 
 };
