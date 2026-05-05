@@ -4,6 +4,7 @@ from database import get_session
 from models import Stock, Transaction
 import yfinance as yf
 
+
 router = APIRouter(
     prefix="/api/transaction",
     tags=["transaction"]
@@ -54,3 +55,4 @@ def create_transaction(transaction: Transaction, session: Session = Depends(get_
             status_code=400, 
             detail=f"Error saving transaction: {str(e)}"
         )
+    

@@ -10,17 +10,28 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false); // Neuer State für den Spinner
 
-  const fetchPortfolio = async () => {
+const fetchPortfolio = async () => {
+  try {
+    // 1. Optional: Erst die Preise im Backend aktualisieren (Yahoo Finance Sync)
+    // Das stellt sicher, dass 'json' danach die allerneuesten Kurse enthält.
     try {
-      const json = await StockApi.fetchSummary();
-      setData(json);
-    } catch (error) {
-      console.error(error);
-    } finally {
-      setLoading(false);
-      setRefreshing(false); // Spinner wieder verstecken
+      await StockApi.syncPrices(); 
+    } catch (syncError) {
+      console.warn("Preis-Sync fehlgeschlagen, lade alte Daten:", syncError);
+      // Wir machen trotzdem weiter, um zumindest die alten Daten zu zeigen
     }
-  };
+    // 2. Die aktuellen (und frisch synchronisierten) Daten laden
+    const json = await StockApi.fetchSummary();
+    setData(json);
+
+  } catch (error) {
+    console.error("Fehler beim Portfolio-Update:", error);
+    Alert.alert("Fehler", "Daten konnten nicht geladen werden.");
+  } finally {
+    setLoading(false);
+    setRefreshing(false); // Spinner verschwindet in jedem Fall
+  }
+};
 
   const handleManualRefresh = () => {
     setRefreshing(true);

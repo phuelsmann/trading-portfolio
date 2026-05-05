@@ -64,7 +64,18 @@ export const StockApi = {
       body: JSON.stringify(planData),
     });
     return await response.json();
+  },
+
+  fetchHistory: async (symbol) => {
+  try {
+    const response = await fetch(`${API_URL}/stocks/${symbol}/history`);
+    if (!response.ok) throw new Error('Historie nicht verfügbar');
+    return await response.json();
+  } catch (error) {
+    console.error("API Error (fetchHistory):", error);
+    throw error;
   }
+  },
 
 
 };

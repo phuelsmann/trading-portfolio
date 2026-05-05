@@ -1,8 +1,25 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, Pressable } from 'react-native';
+import { useRouter } from 'expo-router';
 
 export const StockCard = ({ item }) => {
+  const router = useRouter();
+
+  const handlePress = () => {
+    // Navigiert zur Detailseite und übergibt das Symbol als Parameter
+    router.push({
+      pathname: "/stock_details", 
+      params: { symbol: item.symbol }
+    });
+  };
+
   return (
-    <View style={styles.stockCard}>
+    <Pressable 
+      onPress={handlePress} 
+      style={({ pressed }) => [
+        styles.stockCard,
+        { opacity: pressed ? 0.7 : 1 } // Visuelles Feedback beim Tippen
+      ]}
+    >
       <View>
         <Text style={styles.symbol}>{item.symbol}</Text>
         <Text style={styles.shares}>{item.shares.toFixed(4)} shares</Text>
@@ -11,7 +28,7 @@ export const StockCard = ({ item }) => {
         <Text style={styles.price}>{item.value_eur.toFixed(2)} €</Text>
         <Text style={styles.marketPrice}>{item.price.toFixed(2)} € / share</Text>
       </View>
-    </View>
+    </Pressable>
   );
 };
 
