@@ -88,4 +88,16 @@ export const StockApi = {
   }
 },
 
+  // In stock_api.js hinzufügen:
+  fetchRawData: async (symbol) => {
+  try {
+    const response = await fetch(`${API_URL}/portfolio/fetch/${symbol}`);
+    if (!response.ok) throw new Error('API Daten konnten nicht geladen werden');
+    return await response.json();
+    } catch (error) {
+    console.error("API Error (fetchRawData):", error);
+    throw error;
+  }
+  },
+
 };

@@ -13,7 +13,7 @@ http:
     type: json
     data: |-
       {
-        "symbol": "SXRV.DE",
+        "symbol": "AAPL",
         "shares": 1.4258,
         "price_per_share": 1234.75
       }

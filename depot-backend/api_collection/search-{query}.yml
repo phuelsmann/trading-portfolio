@@ -11,11 +11,10 @@ http:
 runtime:
   variables:
     - name: query
-      value: Apple
+      value: IE00B53SZB19
 
 settings:
   encodeUrl: true
   timeout: 0
   followRedirects: true
   maxRedirects: 5
-​

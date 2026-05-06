@@ -13,6 +13,7 @@ export default function StockDetails() {
   useEffect(() => {
     async function loadAllData() {
       try {
+        // Wir nutzen den vereinheitlichten fetchStockInfo Call
         const [historyRes, infoRes] = await Promise.all([
           StockApi.fetchHistory(symbol),
           StockApi.fetchStockInfo(symbol)
@@ -28,38 +29,85 @@ export default function StockDetails() {
     loadAllData();
   }, [symbol]);
 
-  // Hilfsfunktion für das Intervall-Mapping
   const getIntervalText = (val) => {
+    if (!val) return 'N/A';
     const mapping = { 1: 'Jährlich', 2: 'Halbjährlich', 4: 'Quartalsweise', 12: 'Monatlich' };
     return mapping[val] || `Alle ${val} Monate`;
   };
 
-  if (loading) return <ActivityIndicator size="large" style={{ flex: 1, marginTop: 50 }} />;
+  if (loading) return <ActivityIndicator size="large" color="#007AFF" style={{ flex: 1, marginTop: 50 }} />;
 
   const hasHistory = data && data.history && data.history.length > 0;
+  // Fallback auf currentPrice vom Backend-Vorschau-Call
+  const currentPrice = extraInfo?.current_price || (hasHistory ? data.history[data.history.length - 1].price : 0);
+
+  const renderTargetSlider = () => {
+    // Mapping: Backend liefert "target_prices", Frontend nutzt sie hier
+    if (!extraInfo?.target_prices?.mean) return null;
+    const { low, mean, high } = extraInfo.target_prices;
+    
+    const range = high - low;
+    const progress = range > 0 ? ((currentPrice - low) / range) * 100 : 50;
+    const dotPos = Math.min(Math.max(progress, 0), 100);
+
+    return (
+      <View style={styles.targetWrapper}>
+        <Text style={styles.label}>Analysten-Kursziele</Text>
+        <View style={styles.sliderTrack}>
+          <View style={[styles.sliderDot, { left: `${dotPos}%` }]} />
+        </View>
+        <View style={styles.targetInfoRow}>
+          <Text style={styles.tinyLabel}>Low: {low?.toFixed(0)}€</Text>
+          <Text style={[styles.tinyLabel, { fontWeight: '700', color: '#007AFF' }]}>Ø {mean?.toFixed(0)}€</Text>
+          <Text style={styles.tinyLabel}>High: {high?.toFixed(0)}€</Text>
+        </View>
+      </View>
+    );
+  };
 
   return (
-    <ScrollView style={styles.container}>
-      <Text style={styles.title}>{symbol} Analyse</Text>
+    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+      <View style={styles.header}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Text style={styles.title}>{symbol}</Text>
+          <Text style={styles.priceTag}>{currentPrice.toFixed(2)} €</Text>
+        </View>
+        <Text style={styles.companyName} numberOfLines={1}>{extraInfo?.long_name || symbol}</Text>
+        <Text style={styles.isin}>ISIN: {extraInfo?.isin || 'N/A'}</Text>
+      </View>
   
       <View style={styles.statsContainer}>
-        {/* Sektion 1: Performance */}
+        {/* Sektion 1: Performance & Kaufpreis */}
         <View style={styles.statRow}>
           <View>
             <Text style={styles.label}>Ø Kaufpreis</Text>
-            <Text style={styles.value}>{data?.avg_buy_price.toFixed(2)} €</Text>
+            <Text style={styles.value}>{data?.avg_buy_price?.toFixed(2) || '0.00'} €</Text>
           </View>
           <View style={styles.rightAlign}>
             <Text style={styles.label}>Performance</Text>
-            <Text style={[styles.value, { color: data?.performance_percent >= 0 ? '#28a745' : '#dc3545' }]}>
-              {data?.performance_percent >= 0 ? '+' : ''}{data?.performance_percent.toFixed(2)}%
+            <Text style={[styles.value, { color: (data?.performance_percent || 0) >= 0 ? '#28a745' : '#dc3545' }]}>
+              {(data?.performance_percent || 0) >= 0 ? '+' : ''}{data?.performance_percent?.toFixed(2) || '0.00'}%
             </Text>
           </View>
         </View>
 
         <View style={styles.divider} />
 
-        {/* Sektion 2: Dividenden-Details */}
+        {/* Sektion 2: KGV & EK-Quote */}
+        <View style={styles.statRow}>
+          <View>
+            <Text style={styles.label}>KGV (Forward)</Text>
+            <Text style={styles.value}>{extraInfo?.pe_ratio ? extraInfo.pe_ratio.toFixed(2) : 'N/A'}</Text>
+          </View>
+          <View style={styles.rightAlign}>
+            <Text style={styles.label}>EK-Quote</Text>
+            <Text style={styles.value}>{extraInfo?.equity_ratio ? `${extraInfo.equity_ratio.toFixed(2)}%` : 'N/A'}</Text>
+          </View>
+        </View>
+
+        <View style={styles.divider} />
+
+        {/* Sektion 3: Dividenden & Empfehlung */}
         <View style={styles.statRow}>
           <View>
             <Text style={styles.label}>Div. Rendite</Text>
@@ -68,62 +116,62 @@ export default function StockDetails() {
             </Text>
           </View>
           <View style={styles.rightAlign}>
-            <Text style={styles.label}>Letzte Div.</Text>
-            <Text style={styles.value}>{extraInfo?.last_dividend?.toFixed(2) || '0.00'} €</Text>
+            <Text style={styles.label}>Empfehlung</Text>
+            <Text style={[styles.value, { color: '#6f42c1' }]}>{extraInfo?.recommendation || 'N/A'}</Text>
           </View>
         </View>
 
         <View style={styles.divider} />
 
-        {/* Sektion 3: Termine & Kosten */}
+        {/* Sektion 4: Termine & TER */}
         <View style={styles.statRow}>
-          <View>
-            <Text style={styles.label}>Nächster Termin</Text>
-            <Text style={[styles.value, { color: '#007AFF' }]}>{extraInfo?.next_date || 'N/A'}</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.label}>Ex-Datum / Intervall</Text>
+            <Text style={styles.subValue}>
+              {extraInfo?.next_ex_date || 'N/A'} ({getIntervalText(extraInfo?.dividend_interval)})
+            </Text>
           </View>
-          <View style={styles.rightAlign}>
-            <Text style={styles.label}>Intervall</Text>
-            <Text style={styles.value}>{extraInfo?.interval ? getIntervalText(extraInfo.interval) : 'N/A'}</Text>
-          </View>
+
+          {extraInfo?.ter > 0 && (
+            <View style={styles.rightAlign}>
+              <Text style={styles.label}>TER</Text>
+              <Text style={styles.subValue}>
+                {parseFloat(extraInfo.ter).toFixed(2)}%
+              </Text>
+            </View>
+          )}
         </View>
 
-        {/* TER nur anzeigen, wenn es kein ETF ist (Wert > 0) */}
-        {extraInfo?.ter > 0 && (
-          <>
-            <View style={styles.divider} />
-            <View style={styles.statRow}>
-              <View>
-                <Text style={styles.label}>TER Kosten (p.a.)</Text>
-                <Text style={styles.value}>{extraInfo.ter.toFixed(2)}%</Text>
-              </View>
-            </View>
-          </>
-        )}
+        {renderTargetSlider()}
       </View>
 
       {hasHistory && (
-        <LineChart
-          data={{
-            labels: data.history.map(h => h.date).filter((_, i) => i % 5 === 0),
-            datasets: [
-              { data: data.history.map(h => h.price), strokeWidth: 3 },
-              { data: data.history.map(() => data.avg_buy_price), withDots: false, color: () => 'orange' }
-            ],
-            legend: ["Kurs", "Ø Kauf"]
-          }}
-          width={Dimensions.get("window").width - 40}
-          height={220}
-          chartConfig={{
-            backgroundColor: "#fff",
-            backgroundGradientFrom: "#fff",
-            backgroundGradientTo: "#fff",
-            decimalPlaces: 2,
-            color: (opacity = 1) => `rgba(0, 122, 255, ${opacity})`,
-            labelColor: () => '#666',
-          }}
-          bezier
-          style={styles.chart}
-        />
+        <View>
+            <Text style={[styles.label, { marginBottom: 10, marginLeft: 5 }]}>Kursverlauf & Ø Kauf</Text>
+            <LineChart
+            data={{
+                labels: data.history.map(h => h.date).filter((_, i) => i % 5 === 0),
+                datasets: [
+                { data: data.history.map(h => h.price), strokeWidth: 3, color: (opacity = 1) => `rgba(0, 122, 255, ${opacity})` },
+                { data: data.history.map(() => data.avg_buy_price), withDots: false, color: () => 'rgba(255, 165, 0, 0.6)', strokeDashArray: [5, 5] }
+                ],
+                legend: ["Kurs", "Ø Kauf"]
+            }}
+            width={Dimensions.get("window").width - 40}
+            height={220}
+            chartConfig={{
+                backgroundColor: "#fff",
+                backgroundGradientFrom: "#fff",
+                backgroundGradientTo: "#fff",
+                decimalPlaces: 2,
+                color: (opacity = 1) => `rgba(0, 0, 0, ${opacity})`,
+                labelColor: () => '#666',
+                propsForDots: { r: "4" }
+            }}
+            bezier
+            style={styles.chart}
+            />
+        </View>
       )}
       <View style={{ height: 50 }} />
     </ScrollView>
@@ -132,19 +180,38 @@ export default function StockDetails() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, padding: 20, backgroundColor: '#fff' },
-  title: { fontSize: 28, fontWeight: 'bold', marginBottom: 20, color: '#1a1a1a' },
+  header: { marginBottom: 20 },
+  title: { fontSize: 32, fontWeight: 'bold', color: '#1a1a1a' },
+  priceTag: { fontSize: 24, fontWeight: '600', color: '#007AFF' },
+  companyName: { fontSize: 16, color: '#666', marginTop: 2 },
+  isin: { fontSize: 12, color: '#999', fontFamily: 'monospace', marginTop: 4 },
   statsContainer: {
     backgroundColor: '#f8f9fa',
     padding: 20,
-    borderRadius: 16,
-    marginBottom: 20,
+    borderRadius: 20,
+    marginBottom: 25,
     borderWidth: 1,
-    borderColor: '#eee'
+    borderColor: '#efefef',
   },
   statRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  divider: { height: 1, backgroundColor: '#eee', marginVertical: 12 },
-  label: { fontSize: 10, color: '#6c757d', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 2 },
-  value: { fontSize: 16, fontWeight: '700', color: '#212529' },
+  divider: { height: 1, backgroundColor: '#ececec', marginVertical: 12 },
+  label: { fontSize: 10, color: '#888', textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 4 },
+  value: { fontSize: 18, fontWeight: '700', color: '#1a1a1a' },
+  subValue: { fontSize: 14, fontWeight: '600', color: '#333' },
   rightAlign: { alignItems: 'flex-end' },
-  chart: { borderRadius: 16, marginTop: 10 }
+  chart: { borderRadius: 16, marginTop: 10, paddingRight: 40 },
+  targetWrapper: { marginTop: 15 },
+  sliderTrack: { height: 6, backgroundColor: '#e0e0e0', borderRadius: 3, marginTop: 8, position: 'relative' },
+  sliderDot: { 
+    position: 'absolute', 
+    top: -4, 
+    width: 14, 
+    height: 14, 
+    borderRadius: 7, 
+    backgroundColor: '#007AFF',
+    borderWidth: 2,
+    borderColor: '#fff'
+  },
+  targetInfoRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 },
+  tinyLabel: { fontSize: 10, color: '#999' }
 });

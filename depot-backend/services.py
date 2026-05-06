@@ -4,71 +4,148 @@ from sqlmodel import Session, select
 from models import Stock, SavingsPlan, Transaction, StockHistory
 
 class StockService:
-    def __init__(self, engine):
+    def __init__(self, engine=None):
         self.engine = engine
 
-    def update_all_prices(self):
-        """Iterates through all stocks in the DB and updates prices via yfinance."""
-        with Session(self.engine) as session:
-            statement = select(Stock)
-            stocks = session.exec(statement).all()
+    @staticmethod
+    def get_raw_api_data(symbol: str):
+        """Holt Daten von Yahoo für eine Aktie, die noch nicht in der DB ist."""
+        try:
+            ticker = yf.Ticker(symbol)
+            info = ticker.info
+            if not info or 'symbol' not in info and 'shortName' not in info:
+                return None
+
+            # Die gleiche Logik wie in deiner Update-Funktion, nur als Dictionary
+            price = info.get('currentPrice') or info.get('regularMarketPrice') or 0
             
-            if not stocks:
-                print("No stocks found in the database.")
-                return
-
-            for stock in stocks:
-                try:
-                    ticker = yf.Ticker(stock.symbol)
-                    # Fetching the last price
-                    new_price = round(float(ticker.fast_info['last_price']), 2)
-                    current_time = datetime.now()
-                    
-                    # 1. Update the Stock table
-                    stock.current_price = new_price
-                    stock.last_update = current_time
-                    session.add(stock)
-
-                    # 2. Add entry to StockHistory table
-                    history_entry = StockHistory(
-                        symbol=stock.symbol,
-                        price=new_price,
-                        timestamp=current_time
-                    )
-                    session.add(history_entry)
-                    
-                    print(f"✅ Updated {stock.symbol}: {new_price}")
-                except Exception as e:
-                    print(f"❌ Error updating {stock.symbol}: {e}")
+            # Dividenden-Logik
+            last_div = info.get('lastDividendValue') or 0
+            div_rate = info.get('dividendRate')
+            interval = round(div_rate / last_div) if div_rate and last_div > 0 else 0
             
-            # Save all changes at once
-            session.commit()
-
-    def get_portfolio_overview(self):
-        """Calculates the value of each position and the total portfolio value."""
-        with Session(self.engine) as session:
-            stocks = session.exec(select(Stock)).all()
-            
-            total_portfolio_value = 0.0
-            positions = []
-
-            for stock in stocks:
-                # Calculate value (shares * current_price)
-                position_value = round(stock.shares * (stock.current_price or 0.0), 2)
-                total_portfolio_value += position_value
-                
-                positions.append({
-                    "symbol": stock.symbol,
-                    "name": stock.name,
-                    "shares": stock.shares,
-                    "price": stock.current_price,
-                    "value_eur": position_value,
-                    "last_update": stock.last_update
-                })
+            ex_date = ""
+            if info.get('exDividendDate'):
+                ex_date = datetime.fromtimestamp(info.get('exDividendDate')).strftime('%d.%m.%Y')
 
             return {
-                "total_value_eur": round(total_portfolio_value, 2),
-                "currency": "EUR",
+                "symbol": symbol,
+                "name": info.get('longName') or info.get('shortName') or symbol,
+                "current_price": round(float(price), 2),
+                "isin": info.get('isin', 'N/A'),
+                "pe_ratio": info.get('forwardPE'),
+                "dividend_yield": (info.get('dividendYield') or 0) * 100,
+                "dividend_interval": interval,
+                "next_ex_date": ex_date,
+                "recommendation": info.get('recommendationKey', 'N/A').replace('_', ' ').title(),
+                "equity_ratio": None, # Bilanz ziehen wir hier nicht (zu langsam für Vorschau)
+                "target_prices": {
+                    "low": info.get('targetLowPrice'),
+                    "mean": info.get('targetMeanPrice'),
+                    "high": info.get('targetHighPrice')
+                },
+                "last_update": datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+            }
+        except:
+            return None
+
+    def update_stock_metadata(symbol: str, session: Session):
+        """
+        Zentraler Service-Punkt: Holt ALLE Daten von Yahoo Finance 
+        und speichert sie in der Stock-Tabelle (Cache).
+        """
+        stock = session.exec(select(Stock).where(Stock.symbol == symbol)).first()
+        if not stock:
+            return None
+
+        try:
+            ticker = yf.Ticker(symbol)
+            # info ist teuer (Netzwerk), daher nur einmal abrufen
+            info = ticker.info 
+            fast = ticker.fast_info
+
+            # 1. Kursdaten (Dynamisch)
+            # currentPrice bei Aktien, regularMarketPrice bei ETFs/Fonds
+            new_price = info.get('currentPrice') or info.get('regularMarketPrice') or fast.get('last_price', 0)
+            stock.current_price = round(float(new_price), 2)
+            
+            # 2. Fundamentaldaten (Cache)
+            stock.pe_ratio = info.get('forwardPE') or info.get('trailingPE')
+            stock.dividend_yield = (info.get('dividendYield') or 0) 
+            stock.last_dividend = info.get('lastDividendValue') or 0
+            
+            # Dividenden-Intervall berechnen
+            div_rate = info.get('dividendRate')
+            if div_rate and stock.last_dividend > 0:
+                stock.dividend_interval = round(div_rate / stock.last_dividend)
+            
+            # Ex-Datum formatieren
+            ex_date_ts = info.get('exDividendDate')
+            if ex_date_ts:
+                stock.next_ex_date = datetime.fromtimestamp(ex_date_ts).strftime('%d.%m.%Y')
+
+            # 3. Analysten & Empfehlungen
+            stock.recommendation = info.get('recommendationKey', 'N/A').replace('_', ' ').title()
+            stock.target_low = info.get('targetLowPrice')
+            stock.target_mean = info.get('targetMeanPrice')
+            stock.target_high = info.get('targetHighPrice')
+
+            # 4. Eigenkapitalquote (Nur bei Aktien sinnvoll)
+            try:
+                balance = ticker.balance_sheet
+                if not balance.empty and 'Total Assets' in balance.index:
+                    total_assets = balance.loc['Total Assets'].iloc[0]
+                    equity = balance.loc['Stockholders Equity'].iloc[0]
+                    stock.equity_ratio = (equity / total_assets) * 100
+            except:
+                stock.equity_ratio = None
+
+            # Metadaten aktualisieren
+            stock.last_update = datetime.now()
+            
+            # Historie mitschreiben
+            history_entry = StockHistory(
+                symbol=stock.symbol,
+                price=stock.current_price,
+                timestamp=stock.last_update
+            )
+            
+            session.add(stock)
+            session.add(history_entry)
+            session.commit()
+            print(f"✅ Full Update success: {symbol}")
+            return stock
+        except Exception as e:
+            print(f"❌ Full Update failed for {symbol}: {e}")
+            session.rollback()
+            return None
+
+    def update_all_prices(self):
+        """Wird vom Scheduler (main.py) genutzt, um das gesamte Portfolio zu aktualisieren."""
+        with Session(self.engine) as session:
+            stocks = session.exec(select(Stock)).all()
+            for stock in stocks:
+                # Wir nutzen die neue Methode für volle Datenabdeckung
+                self.update_stock_metadata(stock.symbol, session)
+
+    def get_portfolio_overview(self):
+        """Berechnet Portfolio-Werte basierend auf den Cache-Daten in der DB."""
+        with Session(self.engine) as session:
+            stocks = session.exec(select(Stock)).all()
+            total_val = sum(s.shares * (s.current_price or 0) for s in stocks)
+            
+            positions = [{
+                "symbol": s.symbol,
+                "name": s.name,
+                "shares": s.shares,
+                "price": s.current_price,
+                "value_eur": round(s.shares * (s.current_price or 0), 2),
+                "performance": 0, # Hier könntest du später (Price - AvgBuy) berechnen
+                "last_update": s.last_update
+            } for s in stocks]
+
+            return {
+                "total_value_eur": round(total_val, 2),
                 "position_count": len(positions),
                 "details": positions
             }
@@ -78,73 +155,45 @@ class StockSavingService:
         self.engine = engine
 
     def execute_savings_plans(self):
-        """Checks for due savings plans and executes them."""
-        print("⏰ Savings Plan Manager checking for due plans...")
-        
+        """Führt Sparpläne aus und nutzt direkt die neue Update-Logik."""
         with Session(self.engine) as session:
             now = datetime.now()
-            today_day = now.day
-            
-            statement = select(SavingsPlan).where(
+            due_plans = session.exec(select(SavingsPlan).where(
                 SavingsPlan.is_active == True,
-                SavingsPlan.execution_day == today_day
-            )
-            due_plans = session.exec(statement).all()
+                SavingsPlan.execution_day == now.day
+            )).all()
             
             for plan in due_plans:
-                # Prevent double execution in the same month and year
-                if plan.last_execution and \
-                   plan.last_execution.month == now.month and \
-                   plan.last_execution.year == now.year:
-                    print(f"Skipping {plan.symbol}, already executed this month.")
+                # Dubletten-Check
+                if plan.last_execution and plan.last_execution.month == now.month:
                     continue 
-                    
-                print(f"Executing Savings Plan for {plan.symbol}...")
             
                 try:
                     ticker = yf.Ticker(plan.symbol)
-                    market_price = ticker.fast_info['last_price']
+                    price = ticker.fast_info['last_price']
+                    shares_to_buy = plan.amount_eur / price
                     
-                    if market_price <= 0:
-                        print(f"Could not fetch price for {plan.symbol}.")
-                        continue
+                    # Transaktion speichern
+                    session.add(Transaction(
+                        symbol=plan.symbol, 
+                        shares=shares_to_buy, 
+                        price_per_share=round(price, 2)
+                    ))
 
-                    # Calculate fractional shares: Amount / Price
-                    shares_to_buy = plan.amount_eur / market_price
-                    
-                    # 1. Create a Transaction record
-                    new_transaction = Transaction(
-                        symbol=plan.symbol,
-                        shares=shares_to_buy,
-                        price_per_share=round(market_price, 2),
-                        timestamp=now
-                    )
-                    session.add(new_transaction)
-
-                    # 2. Update existing Stock or create a new one
-                    stock_statement = select(Stock).where(Stock.symbol == plan.symbol)
-                    stock = session.exec(stock_statement).first()
-                    
+                    # Stock updaten oder neu anlegen
+                    stock = session.exec(select(Stock).where(Stock.symbol == plan.symbol)).first()
                     if stock:
                         stock.shares += shares_to_buy
-                        stock.current_price = round(market_price, 2)
-                        stock.last_update = now
                     else:
-                        new_stock = Stock(
-                            symbol=plan.symbol,
-                            name=ticker.info.get('longName', plan.symbol),
-                            shares=shares_to_buy,
-                            current_price=round(market_price, 2),
-                            last_update=now
-                        )
-                        session.add(new_stock)
+                        stock = Stock(symbol=plan.symbol, shares=shares_to_buy)
+                        session.add(stock)
+                    
+                    # Direkt nach Kauf Metadaten refreshen (Name, ISIN, etc.)
+                    session.commit() # Erst committen, damit metadata Service den Stock findet
+                    StockService.update_stock_metadata(plan.symbol, session)
 
-                    # 3. Mark plan as executed
                     plan.last_execution = now
                     session.add(plan)
-                    print(f"✅ Success: Bought {shares_to_buy:.4f} shares of {plan.symbol}.")
-
                 except Exception as e:
-                    print(f"❌ Error executing plan for {plan.symbol}: {e}")
-
+                    print(f"❌ Sparplan Fehler {plan.symbol}: {e}")
             session.commit()
