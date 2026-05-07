@@ -32,6 +32,7 @@ class StockService:
                 "symbol": symbol,
                 "name": info.get('longName') or info.get('shortName') or symbol,
                 "current_price": round(float(price), 2),
+                "ter": info.get('ter'),
                 "isin": info.get('isin', 'N/A'),
                 "pe_ratio": info.get('forwardPE'),
                 "dividend_yield": (info.get('dividendYield') or 0) * 100,
@@ -49,6 +50,7 @@ class StockService:
         except:
             return None
 
+    @staticmethod
     def update_stock_metadata(symbol: str, session: Session):
         """
         Zentraler Service-Punkt: Holt ALLE Daten von Yahoo Finance 
@@ -68,6 +70,7 @@ class StockService:
             # currentPrice bei Aktien, regularMarketPrice bei ETFs/Fonds
             new_price = info.get('currentPrice') or info.get('regularMarketPrice') or fast.get('last_price', 0)
             stock.current_price = round(float(new_price), 2)
+            stock.ter = info.get('ter')
             
             # 2. Fundamentaldaten (Cache)
             stock.pe_ratio = info.get('forwardPE') or info.get('trailingPE')
@@ -155,7 +158,7 @@ class StockSavingService:
         self.engine = engine
 
     def execute_savings_plans(self):
-        """Führt Sparpläne aus und nutzt direkt die neue Update-Logik."""
+        """Führt Sparpläne aus und nutzt die im Sparplan hinterlegten Stammdaten."""
         with Session(self.engine) as session:
             now = datetime.now()
             due_plans = session.exec(select(SavingsPlan).where(
@@ -164,36 +167,64 @@ class StockSavingService:
             )).all()
             
             for plan in due_plans:
-                # Dubletten-Check
-                if plan.last_execution and plan.last_execution.month == now.month:
+                # Dubletten-Check: Nur einmal pro Monat ausführen
+                if plan.last_execution and plan.last_execution.month == now.month and plan.last_execution.year == now.year:
                     continue 
             
                 try:
+                    # 1. Aktuellen Preis holen
                     ticker = yf.Ticker(plan.symbol)
                     price = ticker.fast_info['last_price']
                     shares_to_buy = plan.amount_eur / price
                     
-                    # Transaktion speichern
+                    # 2. Transaktion speichern (inkl. manueller Metadaten für die Historie)
                     session.add(Transaction(
                         symbol=plan.symbol, 
                         shares=shares_to_buy, 
-                        price_per_share=round(price, 2)
+                        price_per_share=round(price, 2),
+                        transaction_type="buy",
+                        manual_name=plan.name,
+                        manual_isin=plan.isin,
+                        manual_ter=plan.ter
                     ))
 
-                    # Stock updaten oder neu anlegen
+                    # 3. Stock updaten oder neu anlegen
                     stock = session.exec(select(Stock).where(Stock.symbol == plan.symbol)).first()
+                    
                     if stock:
+                        # Bestehende Position: Nur Anteile erhöhen
                         stock.shares += shares_to_buy
+                        # Optional: Falls manuelle Daten im Sparplan neuer sind als in Stock
+                        if plan.name: stock.name = plan.name
+                        if plan.isin: stock.isin = plan.isin
+                        if plan.ter: stock.ter = plan.ter
                     else:
-                        stock = Stock(symbol=plan.symbol, shares=shares_to_buy)
+                        # Neue Position: Mit allen manuellen Daten aus dem Sparplan anlegen
+                        stock = Stock(
+                            symbol=plan.symbol, 
+                            shares=shares_to_buy,
+                            name=plan.name or plan.symbol,
+                            isin=plan.isin,
+                            ter=plan.ter or 0.0,
+                            current_price=round(price, 2)
+                        )
                         session.add(stock)
                     
-                    # Direkt nach Kauf Metadaten refreshen (Name, ISIN, etc.)
-                    session.commit() # Erst committen, damit metadata Service den Stock findet
+                    # 4. Änderungen speichern
+                    session.commit() 
+
+                    # 5. Metadaten-Refresh (für Kennzahlen wie KGV, Dividende etc.)
+                    # Da wir Name/ISIN/TER schon manuell haben, ist dieser Call 
+                    # hauptsächlich für die restlichen API-Daten (PE Ratio etc.) da.
                     StockService.update_stock_metadata(plan.symbol, session)
 
+                    # 6. Sparplan als ausgeführt markieren
                     plan.last_execution = now
                     session.add(plan)
+                    session.commit()
+                    
+                    print(f"✅ Sparplan ausgeführt: {plan.symbol} ({shares_to_buy:.4f} Stück)")
+
                 except Exception as e:
                     print(f"❌ Sparplan Fehler {plan.symbol}: {e}")
-            session.commit()
+                    session.rollback()

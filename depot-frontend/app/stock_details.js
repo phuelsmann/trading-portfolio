@@ -72,7 +72,7 @@ export default function StockDetails() {
           <Text style={styles.title}>{symbol}</Text>
           <Text style={styles.priceTag}>{currentPrice.toFixed(2)} €</Text>
         </View>
-        <Text style={styles.companyName} numberOfLines={1}>{extraInfo?.long_name || symbol}</Text>
+        <Text style={styles.companyName} numberOfLines={1}>{extraInfo?.name}</Text>
         <Text style={styles.isin}>ISIN: {extraInfo?.isin || 'N/A'}</Text>
       </View>
   
@@ -157,8 +157,9 @@ export default function StockDetails() {
                 ],
                 legend: ["Kurs", "Ø Kauf"]
             }}
-            width={Dimensions.get("window").width - 40}
+            width={Dimensions.get("window").width - 60}
             height={220}
+            yLabelsOffset={25} 
             chartConfig={{
                 backgroundColor: "#fff",
                 backgroundGradientFrom: "#fff",
@@ -166,7 +167,13 @@ export default function StockDetails() {
                 decimalPlaces: 2,
                 color: (opacity = 1) => `rgba(0, 0, 0, ${opacity})`,
                 labelColor: () => '#666',
-                propsForDots: { r: "4" }
+                propsForDots: { r: "4" },
+                propsForVerticalLabels: {
+                    fontSize: 10,
+                },
+                propsForHorizontalLabels: {
+                    fontSize: 10,
+           }
             }}
             bezier
             style={styles.chart}
@@ -199,7 +206,7 @@ const styles = StyleSheet.create({
   value: { fontSize: 18, fontWeight: '700', color: '#1a1a1a' },
   subValue: { fontSize: 14, fontWeight: '600', color: '#333' },
   rightAlign: { alignItems: 'flex-end' },
-  chart: { borderRadius: 16, marginTop: 10, paddingRight: 40 },
+  chart: { borderRadius: 16, marginTop: 10, marginLeft: -15 },
   targetWrapper: { marginTop: 15 },
   sliderTrack: { height: 6, backgroundColor: '#e0e0e0', borderRadius: 3, marginTop: 8, position: 'relative' },
   sliderDot: { 

@@ -55,6 +55,11 @@ class SavingsPlan(SQLModel, table=True):
     execution_day: int = 1
     is_active: bool = True
     last_execution: Optional[datetime] = None
+    
+    # Diese Felder speichern die Infos aus deinem Review-Modal
+    name: Optional[str] = None
+    isin: Optional[str] = None
+    ter: Optional[float] = 0.0
 
 # 4. Price History: (Bleibt gleich)
 class StockHistory(SQLModel, table=True):

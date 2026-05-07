@@ -52,14 +52,14 @@ export default function AddTransaction() {
     try {
       const info = await StockApi.fetchRawData(symbol);
       setEditableInfo({
-        name: info.name || symbol,
-        isin: info.isin && info.isin !== 'N/A' ? info.isin : '',
+        name: info.name,
+        isin: info.isin,
         ter: info.ter ? info.ter.toString() : '0'
       });
       setShowReview(true);
     } catch (e) {
       // Fallback falls Info-API scheitert
-      setEditableInfo({ name: symbol, isin: '', ter: '0' });
+      setEditableInfo({ name: symbol, isin: 'N/A', ter: '0' });
       setShowReview(true);
     } finally {
       setIsFetchingInfo(false);

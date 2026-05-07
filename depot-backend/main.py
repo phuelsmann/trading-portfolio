@@ -21,7 +21,7 @@ async def lifespan(app: FastAPI):
     scheduler.add_job(
         stock_saving_service.execute_savings_plans, 
         'interval', 
-        minutes=60
+        minutes=1
     )
     scheduler.add_job(
         stock_service.update_all_prices, 

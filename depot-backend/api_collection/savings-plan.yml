@@ -17,7 +17,10 @@ http:
         "amount_eur": 50.00,
         "interval": "monatlich",
         "execution_day": 30,
-        "is_active": true
+        "is_active": true,
+        "name": "Bayer AG",
+        "isin": "DE000BAY0017",
+        "ter": 0.0
       }
   auth: inherit
 
